@@ -1793,6 +1793,8 @@ body.cmpOn .wrap{padding-bottom:0}
 .cpan .cpw{position:absolute;top:0;right:-9px;width:14px;height:100%;cursor:ew-resize;z-index:5}
 .cpan .cpw::after{content:'';position:absolute;top:50%;left:5px;width:4px;height:44px;margin-top:-22px;border-radius:3px;background:#cbd5e1;opacity:0;transition:opacity .15s}
 .cpan:hover .cpw::after,.cpan .cpw.on::after{opacity:1}.cpan .cpw.on::after{background:var(--indigo)}
+.cpan .ph button.shotb{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;color:#0c9a6a;border:1px solid #a7e3cb;background:#e8f8f1;padding:4px 9px}
+.cpan .ph button.shotb:hover{background:#d3f2e5;color:#087a54}
 .cpan .ph button.addr{font-size:12.5px;font-weight:700;color:var(--indigo);border:1px solid #c7d2fe;background:var(--indigo-s);padding:4px 9px}
 .cpan.act{border-top-color:var(--indigo)}
 .cpan .ph{display:flex;align-items:center;gap:8px;margin-bottom:10px}
@@ -2187,7 +2189,7 @@ body.cmpOn .wrap{padding-bottom:0}
     box.innerHTML =
       '<div class="ph"><h3 contenteditable="true" spellcheck="false">' + esc(p.name) + '</h3>' +
       '<button class="addr" data-a="addR" title="이 묶음 오른쪽에 비교 칸을 하나 더 만들어요">+ 오른쪽에 비교</button>' +
-      '<button data-a="shot" title="이 묶음만 이미지로 저장">⤓</button><button data-a="close" title="묶음 닫기">✕</button></div>' +
+      '<button class="shotb" data-a="shot" title="이 묶음만 그림 파일(PNG)로 저장"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="9" r="1.6"/><path d="M21 15l-5-5L5 21"/></svg>이미지 저장</button><button data-a="close" title="묶음 닫기">✕</button></div>' +
       '<div class="rows">' + p.items.map(function (it, i) { return rowHtml(p, it, i); }).join('') + '</div>' +
       '<div class="cact"><button class="cbtn sm" data-a="add">+ 단지</button><button class="cbtn sm" data-a="hideall">전체 해제</button><button class="cbtn sm" data-a="clear">전체 삭제</button><button class="cbtn sm" data-a="tbl">실거래표</button>' +
       '<label><input type="checkbox" data-a="hl"' + (p.hl ? ' checked' : '') + '>전고/전저 표시</label><span class="sp"></span></div>' +
@@ -2841,7 +2843,7 @@ body.cmpOn .wrap{padding-bottom:0}
   // ───── 이미지 저장 ─────
   function shot(node, name) {
     var go = function () {
-      window.html2canvas(node, { backgroundColor: '#ffffff', scale: 2, ignoreElements: function (e) { return e.classList && (e.classList.contains('csug') || e.classList.contains('ctip') || e.classList.contains('cpw') || e.classList.contains('addr')); } }).then(function (cv) {
+      window.html2canvas(node, { backgroundColor: '#ffffff', scale: 2, ignoreElements: function (e) { return e.classList && (e.classList.contains('csug') || e.classList.contains('ctip') || e.classList.contains('cpw') || e.classList.contains('addr') || e.classList.contains('shotb')); } }).then(function (cv) {
         cv.toBlob(function (b) { if (typeof saveBlob === 'function') saveBlob(name.replace(/[\\/:*?"<>|\s]+/g, '_') + '.png', b); });
       }).catch(function (e) { alert('이미지 저장 실패: ' + e.message); });
     };
