@@ -2259,39 +2259,49 @@ body.cmpOn .wrap{padding-bottom:0}
     btn.classList.add('on'); box.classList.add('on');
     var g = gradeOfCode(it.code), am = areaNum(it);
     var T = { base: null, sel: [], res: {}, busy: {}, f: { same: 1, diff: 0, near: 1, far: 1 } };
-    T.sel = g < 9 ? twRegions().filter(function (r) { return gradeOfCode(r.code) === g; }).map(function (r) { return r.code; }) : [];
-    if (T.sel.indexOf(it.code) < 0) T.sel.unshift(it.code);
+    var gradeCodes = function (gg) { return twRegions().filter(function (r) { return gradeOfCode(r.code) === gg; }).map(function (r) { return r.code; }); };
+    var startSel = function () { var a = g < 9 ? gradeCodes(g) : []; if (a.indexOf(it.code) < 0) a.unshift(it.code); return a; };
+    T.sel = startSel();
     var close = function () { box.classList.remove('on'); btn.classList.remove('on'); };
     var paint = function () {
       var have = {}; p.items.forEach(function (x) { if (x.key) have[x.key] = 1; });
       var by = Number(it.by) || 0, all = [];
       T.sel.forEach(function (c) { (T.res[c] || []).forEach(function (t) { all.push(t); }); });
       var list = all.filter(function (t) {
+        if (t.score < 90) return false;
         var same = !T.base || t.grp === T.base.grp || !T.base.grp;
         if (same ? !T.f.same : !T.f.diff) return false;
         if (by && t.by) { var near = Math.abs(t.by - by) <= 5; if (near ? !T.f.near : !T.f.far) return false; }
         return true;
       }).sort(function (a, b) { return b.score - a.score; }).slice(0, 15);
       var done = T.sel.filter(function (c) { return T.res[c]; }).length;
-      var opts = '<option value="">+ 다른 구 추가</option>', sidos = {};
-      twRegions().forEach(function (r) { if (T.sel.indexOf(r.code) < 0) (sidos[r.sido] = sidos[r.sido] || []).push(r); });
-      Object.keys(sidos).forEach(function (sd) { opts += '<optgroup label="' + esc(sd) + '">' + sidos[sd].map(function (r) { var gg = gradeOfCode(r.code); return '<option value="' + r.code + '">' + esc(r.name) + (gg < 9 ? ' · ' + gg + '급지' : '') + '</option>'; }).join('') + '</optgroup>'; });
+      // 다른 구로 바꾸기: 급지 순서대로 (1급지 → 5급지 → 그외는 시·도별)
+      var opts = '<option value="">↺ 다른 구로 바꾸기</option><option value="@start">처음처럼 (같은 ' + (g < 9 ? g + '급지' : '구') + ')</option><optgroup label="급지 전체 고르기">';
+      for (var gg = 1; gg <= 5; gg++) { var n = gradeCodes(gg).length; if (n) opts += '<option value="@g' + gg + '">' + gg + '급지 전체 (' + n + '곳)</option>'; }
+      opts += '</optgroup>';
+      for (var g2 = 1; g2 <= 5; g2++) {
+        var rs = twRegions().filter(function (r) { return gradeOfCode(r.code) === g2; });
+        if (rs.length) opts += '<optgroup label="' + g2 + '급지">' + rs.map(function (r) { return '<option value="' + r.code + '">' + esc((r.sido === '서울' ? '' : r.sido + ' ') + r.name) + '</option>'; }).join('') + '</optgroup>';
+      }
+      var sidos = {};
+      twRegions().forEach(function (r) { if (gradeOfCode(r.code) === 9) (sidos[r.sido] = sidos[r.sido] || []).push(r); });
+      Object.keys(sidos).forEach(function (sd) { opts += '<optgroup label="그외 · ' + esc(sd) + '">' + sidos[sd].map(function (r) { return '<option value="' + r.code + '">' + esc(r.name) + '</option>'; }).join('') + '</optgroup>'; });
       var ck = function (k, t) { return '<label><input type="checkbox" data-f="' + k + '"' + (T.f[k] ? ' checked' : '') + '>' + t + '</label>'; };
       box.innerHTML = '<div class="hd"><span><b>👯 쌍둥이 단지</b> · 「' + esc(it.name) + '」' + (T.base && T.base.ok ? ' 평당 ' + T.base.ppy.toLocaleString() + '만 (' + (T.base.grp ? grpTxt(T.base.grp) : '모든 평형') + ')' : '') + '</span><button data-x="1" title="닫기">✕</button></div>' +
         '<div class="twc"><div class="twr"><span class="lb">찾을 지역</span>' + T.sel.map(function (c) {
-          return '<span class="chip">' + esc(C.reg[c] ? C.reg[c].name : c) + (T.busy[c] ? ' ⏳' : T.res[c] ? '' : ' ·') + (c !== it.code ? '<i data-rm="' + c + '">✕</i>' : '') + '</span>';
+          return '<span class="chip">' + esc(C.reg[c] ? C.reg[c].name : c) + (T.busy[c] ? ' ⏳' : T.res[c] ? '' : ' ·') + (T.sel.length > 1 ? '<i data-rm="' + c + '">✕</i>' : '') + '</span>';
         }).join('') + '<select data-add="1">' + opts + '</select></div>' +
         '<div class="twr"><span class="lb">평형</span>' + ck('same', '같은 평형') + ck('diff', '다른 평형') + '<span class="lb" style="margin-left:10px">연식</span>' + ck('near', '비슷한 연식(±5년)') + ck('far', '다른 연식(6년 이상 차이)') + '</div>' +
-        '<div class="twr sub">' + (g < 9 ? '기본으로 같은 ' + g + '급지 구에서 찾아요. ' : '급지가 없는 지역이라 같은 구에서 찾아요. ') + '구 ' + done + '/' + T.sel.length + '곳 살펴봄' + (done < T.sel.length ? ' · 구마다 처음엔 10~20초' : '') + '</div></div>' +
+        '<div class="twr sub">' + (g < 9 ? '처음엔 같은 ' + g + '급지 구에서 찾아요. ' : '급지가 없는 지역이라 처음엔 같은 구에서 찾아요. ') + '쌍둥이 점수 90% 이상만 보여요 · 구 ' + done + '/' + T.sel.length + '곳 살펴봄' + (done < T.sel.length ? ' · 구마다 처음엔 10~20초' : '') + '</div></div>' +
         (T.base && !T.base.ok ? '<div class="em">' + esc(T.base.note) + '</div>' :
          !T.base ? '<div class="em">고른 단지 흐름을 만드는 중…</div>' :
          list.length ? list.map(function (t, i) {
           var yd = by && t.by ? t.by - by : null;
           return '<div class="it' + (have[t.key] ? ' done' : '') + '" data-t="' + all.indexOf(t) + '"><div class="l"><div class="nm">' + esc(t.name) + (have[t.key] ? ' <small style="color:var(--sub)">· 이미 있어요</small>' : '') + '</div><div class="ch"><span>' + esc(regName(t.code)) + '</span><span>' + esc(t.umd) + '</span>' +
             (t.by ? '<span' + (yd != null && Math.abs(yd) > 5 ? ' class="y"' : '') + '>연식: ' + t.by + (yd ? ' (' + (yd > 0 ? '+' : '') + yd + '년)' : '') + '</span>' : '') + '<span' + (T.base.grp && t.grp !== T.base.grp ? ' class="y"' : '') + '>' + grpTxt(t.grp) + '</span></div></div>' +
-            '<div class="gp"><span class="sim">흐름 ' + t.corr + '% 비슷</span><br>평당 ' + t.ppy.toLocaleString() + '만 (' + (t.gap > 0 ? '+' : '') + t.gap + '%)</div></div>';
-        }).join('') : '<div class="em">' + (done < T.sel.length ? '찾는 중이에요…' : '조건에 맞는 쌍둥이 단지가 없어요. 평형·연식 체크를 늘리거나 다른 구를 더해 보세요.') + '</div>') +
-        '<div class="em" style="font-size:11.5px">「흐름 비슷」은 해마다 오르내린 비율이 얼마나 같이 움직였는지예요. 누르면 이 묶음 그래프에 비교 단지로 들어가요.</div>';
+            '<div class="gp"><span class="sim">쌍둥이 ' + t.score + '%</span><br>흐름 일치 ' + t.flow + '% · 평당 ' + t.ppy.toLocaleString() + '만 (' + (t.gap > 0 ? '+' : '') + t.gap + '%)</div></div>';
+        }).join('') : '<div class="em">' + (done < T.sel.length ? '찾는 중이에요…' : '흐름이 90% 이상 맞는 쌍둥이 단지가 없어요. 평형·연식 체크를 늘리거나 다른 구를 더해 보세요.') + '</div>') +
+        '<div class="em" style="font-size:11.5px">「흐름 일치」는 같은 평형 평당가를 분기마다 비교해서, 두 단지 가격 비율이 그동안 얼마나 일정했는지예요(오른 폭·내린 폭까지 비슷해야 높아요). 「쌍둥이」는 여기에 지금 가격 차이가 10%를 넘으면 깎은 점수예요. 누르면 이 묶음 그래프에 비교 단지로 들어가요.</div>';
       box._all = all;
     };
     var queue = function () {
@@ -2323,7 +2333,11 @@ body.cmpOn .wrap{padding-bottom:0}
     };
     box.onchange = function (ev) {
       if (ev.target.dataset.f) { T.f[ev.target.dataset.f] = ev.target.checked ? 1 : 0; paint(); return; }
-      if (ev.target.dataset.add && ev.target.value) { T.sel.push(ev.target.value); paint(); queue(); }
+      if (ev.target.dataset.add && ev.target.value) {
+        var v = ev.target.value;
+        T.sel = v === '@start' ? startSel() : v.indexOf('@g') === 0 ? gradeCodes(+v.slice(2)) : [v];
+        paint(); queue();
+      }
     };
     paint();
     run('cmpTwinBase', it.fam, it.key, am).then(function (b) { T.base = b; paint(); queue(); })
