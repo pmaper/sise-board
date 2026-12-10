@@ -1789,7 +1789,11 @@ body.cmpOn .wrap{padding-bottom:0}
 .cpal .menu i{display:inline-block;width:11px;height:11px;border-radius:3px}
 .cbody{display:flex;gap:16px;align-items:flex-start}
 #cPanels{flex:1;display:flex;flex-wrap:wrap;gap:16px;min-width:0;align-items:flex-start}
-.cpan{background:#fff;border:1px solid var(--line);border-top:4px solid #cbd5e1;border-radius:14px;padding:14px 16px 16px;width:calc(50% - 8px);min-width:560px;flex:1 1 560px}
+.cpan{background:#fff;border:1px solid var(--line);border-top:4px solid #cbd5e1;border-radius:14px;padding:14px 16px 16px;width:calc(50% - 8px);min-width:420px;max-width:100%;flex:0 0 auto;position:relative}
+.cpan .cpw{position:absolute;top:0;right:-9px;width:14px;height:100%;cursor:ew-resize;z-index:5}
+.cpan .cpw::after{content:'';position:absolute;top:50%;left:5px;width:4px;height:44px;margin-top:-22px;border-radius:3px;background:#cbd5e1;opacity:0;transition:opacity .15s}
+.cpan:hover .cpw::after,.cpan .cpw.on::after{opacity:1}.cpan .cpw.on::after{background:var(--indigo)}
+.cpan .ph button.addr{font-size:12.5px;font-weight:700;color:var(--indigo);border:1px solid #c7d2fe;background:var(--indigo-s);padding:4px 9px}
 .cpan.act{border-top-color:var(--indigo)}
 .cpan .ph{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .cpan .ph h3{margin:0;font-size:18px;outline:none;flex:1;min-width:0;border-radius:6px;padding:2px 4px}
@@ -1984,7 +1988,7 @@ body.cmpOn .wrap{padding-bottom:0}
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function keep(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function save() { keep('hbCmp_v1', { opt: O, panels: PANELS.map(function (p) { var q = Object.assign({}, p); delete q.drag; return q; }), active: ACTIVE }); }
-  function newPanel(n) { return { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: '비교 ' + n, mode: 'auto', mPk: 202203, mTr: 202210, hl: 1, r0: 200601, r1: NOWYM, items: [emptyItem(0), emptyItem(1)] }; }
+  function newPanel(n) { return { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: '비교 ' + n, w: 50, mode: 'auto', mPk: 202203, mTr: 202210, hl: 1, r0: 200601, r1: NOWYM, items: [emptyItem(0), emptyItem(1)] }; }
   function emptyItem(i) { return { key: '', color: PALS[O ? O.pal : '기본'][i % 10] }; }
   function el(id) { return document.getElementById(id); }
   function ymS(n) { return String(n).slice(0, 4) + '-' + String(n).slice(4, 6); }
@@ -2152,14 +2156,37 @@ body.cmpOn .wrap{padding-bottom:0}
   // ───── 묶음(패널) ─────
   function renderAll() {
     var box = el('cPanels');
-    box.innerHTML = PANELS.map(function (p) { return '<div class="cpan' + (p.id === ACTIVE ? ' act' : '') + '" id="' + p.id + '"></div>'; }).join('');
+    box.innerHTML = PANELS.map(function (p) { return '<div class="cpan' + (p.id === ACTIVE ? ' act' : '') + '" id="' + p.id + '" style="width:' + panW(p) + '"></div>'; }).join('');
     PANELS.forEach(function (p) { renderPanel(p); });
     renderHist();
+  }
+  // 묶음 가로 길이: 비교 칸 전체 너비의 몇 %인지 (처음엔 절반)
+  function panW(p) { var w = Math.max(25, Math.min(100, Number(p.w) || 50)); return w >= 100 ? '100%' : 'calc(' + w + '% - 8px)'; }
+  function bindResize(p, box) {
+    var h = box.querySelector('.cpw'); if (!h) return;
+    h.onmousedown = function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var cw = el('cPanels').getBoundingClientRect().width, x0 = e.clientX, w0 = box.getBoundingClientRect().width, t = 0;
+      h.classList.add('on'); document.body.style.cursor = 'ew-resize'; document.body.style.userSelect = 'none';
+      var mv = function (ev) {
+        p.w = Math.max(25, Math.min(100, Math.round((w0 + ev.clientX - x0 + 8) / cw * 100)));
+        box.style.width = panW(p);
+        clearTimeout(t); t = setTimeout(function () { drawPanel(p); }, 60);
+      };
+      var up = function () {
+        document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
+        h.classList.remove('on'); document.body.style.cursor = ''; document.body.style.userSelect = '';
+        save(); PANELS.forEach(drawPanel);
+      };
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    };
+    h.ondblclick = function () { p.w = (Number(p.w) || 50) >= 100 ? 50 : 100; box.style.width = panW(p); save(); PANELS.forEach(drawPanel); };
   }
   function renderPanel(p) {
     var box = el(p.id); if (!box) return;
     box.innerHTML =
       '<div class="ph"><h3 contenteditable="true" spellcheck="false">' + esc(p.name) + '</h3>' +
+      '<button class="addr" data-a="addR" title="이 묶음 오른쪽에 비교 칸을 하나 더 만들어요">+ 오른쪽에 비교</button>' +
       '<button data-a="shot" title="이 묶음만 이미지로 저장">⤓</button><button data-a="close" title="묶음 닫기">✕</button></div>' +
       '<div class="rows">' + p.items.map(function (it, i) { return rowHtml(p, it, i); }).join('') + '</div>' +
       '<div class="cact"><button class="cbtn sm" data-a="add">+ 단지</button><button class="cbtn sm" data-a="hideall">전체 해제</button><button class="cbtn sm" data-a="clear">전체 삭제</button><button class="cbtn sm" data-a="tbl">실거래표</button>' +
@@ -2170,8 +2197,10 @@ body.cmpOn .wrap{padding-bottom:0}
       '<div class="cchart"></div>' +
       '<div class="crng"><span>기간</span><div class="dual"><div class="tr"></div><div class="fl"></div><input type="range" data-a="r0"><input type="range" data-a="r1"></div><span class="rl"></span></div>' +
       '<div class="cdrag"></div>' +
-      '<div class="csum"></div>';
+      '<div class="csum"></div>' +
+      '<div class="cpw" title="끌어서 가로 길이 조절 · 두 번 누르면 절반↔전체"></div>';
     box.querySelector('[data-a=mode]').value = p.mode;
+    bindResize(p, box);
     bindPanel(p, box);
     drawPanel(p);
     if (p._st) status(p, p._st[0], p._st[1], p._st[2]);
@@ -2218,6 +2247,11 @@ body.cmpOn .wrap{padding-bottom:0}
     h3.onblur = function () { p.name = h3.textContent.trim() || p.name; save(); };
     h3.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); h3.blur(); } };
     box.querySelector('[data-a=shot]').onclick = function () { shot(box, p.name); };
+    box.querySelector('[data-a=addR]').onclick = function () {
+      var q = newPanel(PANELS.length + 1), i = PANELS.indexOf(p);
+      PANELS.splice(i + 1, 0, q); ACTIVE = q.id; save(); renderAll();
+      setTimeout(function () { var b = el(q.id); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 50);
+    };
     box.querySelector('[data-a=close]').onclick = function () {
       if (PANELS.length === 1) { PANELS[0] = newPanel(1); }
       else PANELS = PANELS.filter(function (x) { return x !== p; });
@@ -2807,7 +2841,7 @@ body.cmpOn .wrap{padding-bottom:0}
   // ───── 이미지 저장 ─────
   function shot(node, name) {
     var go = function () {
-      window.html2canvas(node, { backgroundColor: '#ffffff', scale: 2, ignoreElements: function (e) { return e.classList && (e.classList.contains('csug') || e.classList.contains('ctip')); } }).then(function (cv) {
+      window.html2canvas(node, { backgroundColor: '#ffffff', scale: 2, ignoreElements: function (e) { return e.classList && (e.classList.contains('csug') || e.classList.contains('ctip') || e.classList.contains('cpw') || e.classList.contains('addr')); } }).then(function (cv) {
         cv.toBlob(function (b) { if (typeof saveBlob === 'function') saveBlob(name.replace(/[\\/:*?"<>|\s]+/g, '_') + '.png', b); });
       }).catch(function (e) { alert('이미지 저장 실패: ' + e.message); });
     };
