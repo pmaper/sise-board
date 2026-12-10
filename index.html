@@ -1814,6 +1814,21 @@ body.cmpOn .wrap{padding-bottom:0}
 .crow .eye{border:0;background:none;cursor:pointer;font-size:13px;color:var(--sub);padding:0 2px}
 .csug{position:absolute;left:26px;top:34px;z-index:50;width:min(560px,96%);max-height:380px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.14);display:none}
 .csug.on{display:block}
+.crow .twb{border:1px solid #fbcfe8;background:#fdf2f8;color:#be185d;border-radius:7px;height:28px;padding:0 8px;font-size:12px;font-weight:700;cursor:pointer;flex:none;white-space:nowrap}
+.crow .twb:hover,.crow .twb.on{background:#fce7f3}
+.ctw .hd{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid #f1f5f9;font-size:12.5px;color:var(--sub);position:sticky;top:0;background:#fff}
+.ctw .hd b{color:var(--ink)}.ctw .hd button{margin-left:auto;border:0;background:none;cursor:pointer;color:var(--sub);font-size:14px}
+.ctw .it{display:flex;align-items:center;gap:10px}.ctw .it .l{flex:1;min-width:0}
+.ctw .sim{font-size:12px;font-weight:800;color:#be185d;white-space:nowrap}.ctw .gp{font-size:11.5px;color:var(--sub);white-space:nowrap;text-align:right}
+.ctw .it.done{opacity:.5}
+.ctw{width:min(680px,96%);max-height:520px}
+.ctw .twc{padding:8px 12px;border-bottom:1px solid #f1f5f9;background:#fafafa;font-size:12.5px}
+.ctw .twr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0}.ctw .twr.sub{color:var(--sub);font-size:11.5px}
+.ctw .lb{font-weight:700;color:#475569;margin-right:2px}
+.ctw .chip{display:inline-flex;align-items:center;gap:4px;background:#fdf2f8;border:1px solid #fbcfe8;color:#9d174d;border-radius:12px;padding:2px 9px;font-size:12px;font-weight:600}
+.ctw .chip i{font-style:normal;cursor:pointer;opacity:.6}.ctw .chip i:hover{opacity:1}
+.ctw select{font:inherit;font-size:12px;border:1px dashed #f9a8d4;border-radius:12px;padding:2px 6px;background:#fff;color:#9d174d}
+.ctw label{display:inline-flex;align-items:center;gap:3px;cursor:pointer}
 .csug .it{padding:8px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer}
 .csug .it:hover,.csug .it.k{background:#f8fafc}
 .csug .nm{font-weight:700;font-size:13.5px}
@@ -2218,9 +2233,101 @@ body.cmpOn .wrap{padding-bottom:0}
       '<input class="q" placeholder="단지 이름·동·구 검색 (예: 잠실, 송파구)" value="' + esc(it.key ? it.name : (it.q || '')) + '" data-a="q" autocomplete="off">' +
       '<select data-a="area">' + areaOpts(it) + '</select>' +
       (it.key ? '<button class="eye" data-a="eye" title="그래프에서 잠깐 숨기기">' + (it.hide ? '🙈' : '👁') + '</button>' : '') +
+      (it.key ? '<button class="twb" data-a="twin" title="같은 구에서 이 단지와 가격 흐름이 비슷한 쌍둥이 단지를 찾아요">👯 쌍둥이</button>' : '') +
       '<span class="mt" title="' + esc(it.key ? regName(it.code) + ' ' + info : '') + '">' + info + '</span>' +
       '<button class="x" data-a="del" title="이 줄 지우기">✕</button>' +
-      '<div class="csug"></div></div>';
+      '<div class="csug"></div><div class="csug ctw"></div></div>';
+  }
+  // ───── 쌍둥이 단지 ─────
+  function areaNum(it) { var m = String(it.area || '').match(/[\d.]+/); return m ? Number(m[0]) : 0; }
+  function twGrp(a) { return a < 45 ? 40 : a < 66 ? 59 : a < 80 ? 74 : a < 95 ? 84 : a < 120 ? 101 : 135; }
+  function grpTxt(g) { return g === 40 ? '전용 40㎡대 이하' : g === 135 ? '전용 120㎡ 이상' : '전용 ' + g + '㎡대'; }
+  // 지역 코드 → 급지 (시세 대시보드의 급지표를 그대로 써요)
+  function gradeOfCode(code) {
+    var r = C.reg[code]; if (!r || typeof GRADE === 'undefined') return 9;
+    var nm = String(r.name).replace(/\s*\(.*\)$/, ''), ks = [];
+    if (r.sido === '서울') ks.push(nm);
+    else if (r.sido === '인천') ks.push('인천시' + nm.replace(/\s/g, ''));
+    else if (r.sido === '경기') { ks.push(nm.replace(/\s/g, '')); ks.push(nm.split(' ')[0]); }
+    for (var i = 0; i < ks.length; i++) if (GRADE[ks[i]]) return GRADE[ks[i]];
+    return 9;
+  }
+  function twRegions() { return C.regions.filter(function (r) { return !/26년 이전/.test(r.name); }); }
+  function openTwins(p, row, it) {
+    var box = row.querySelector('.ctw'), btn = row.querySelector('.twb');
+    if (box.classList.contains('on')) { box.classList.remove('on'); btn.classList.remove('on'); return; }
+    btn.classList.add('on'); box.classList.add('on');
+    var g = gradeOfCode(it.code), am = areaNum(it);
+    var T = { base: null, sel: [], res: {}, busy: {}, f: { same: 1, diff: 0, near: 1, far: 1 } };
+    T.sel = g < 9 ? twRegions().filter(function (r) { return gradeOfCode(r.code) === g; }).map(function (r) { return r.code; }) : [];
+    if (T.sel.indexOf(it.code) < 0) T.sel.unshift(it.code);
+    var close = function () { box.classList.remove('on'); btn.classList.remove('on'); };
+    var paint = function () {
+      var have = {}; p.items.forEach(function (x) { if (x.key) have[x.key] = 1; });
+      var by = Number(it.by) || 0, all = [];
+      T.sel.forEach(function (c) { (T.res[c] || []).forEach(function (t) { all.push(t); }); });
+      var list = all.filter(function (t) {
+        var same = !T.base || t.grp === T.base.grp || !T.base.grp;
+        if (same ? !T.f.same : !T.f.diff) return false;
+        if (by && t.by) { var near = Math.abs(t.by - by) <= 5; if (near ? !T.f.near : !T.f.far) return false; }
+        return true;
+      }).sort(function (a, b) { return b.score - a.score; }).slice(0, 15);
+      var done = T.sel.filter(function (c) { return T.res[c]; }).length;
+      var opts = '<option value="">+ 다른 구 추가</option>', sidos = {};
+      twRegions().forEach(function (r) { if (T.sel.indexOf(r.code) < 0) (sidos[r.sido] = sidos[r.sido] || []).push(r); });
+      Object.keys(sidos).forEach(function (sd) { opts += '<optgroup label="' + esc(sd) + '">' + sidos[sd].map(function (r) { var gg = gradeOfCode(r.code); return '<option value="' + r.code + '">' + esc(r.name) + (gg < 9 ? ' · ' + gg + '급지' : '') + '</option>'; }).join('') + '</optgroup>'; });
+      var ck = function (k, t) { return '<label><input type="checkbox" data-f="' + k + '"' + (T.f[k] ? ' checked' : '') + '>' + t + '</label>'; };
+      box.innerHTML = '<div class="hd"><span><b>👯 쌍둥이 단지</b> · 「' + esc(it.name) + '」' + (T.base && T.base.ok ? ' 평당 ' + T.base.ppy.toLocaleString() + '만 (' + (T.base.grp ? grpTxt(T.base.grp) : '모든 평형') + ')' : '') + '</span><button data-x="1" title="닫기">✕</button></div>' +
+        '<div class="twc"><div class="twr"><span class="lb">찾을 지역</span>' + T.sel.map(function (c) {
+          return '<span class="chip">' + esc(C.reg[c] ? C.reg[c].name : c) + (T.busy[c] ? ' ⏳' : T.res[c] ? '' : ' ·') + (c !== it.code ? '<i data-rm="' + c + '">✕</i>' : '') + '</span>';
+        }).join('') + '<select data-add="1">' + opts + '</select></div>' +
+        '<div class="twr"><span class="lb">평형</span>' + ck('same', '같은 평형') + ck('diff', '다른 평형') + '<span class="lb" style="margin-left:10px">연식</span>' + ck('near', '비슷한 연식(±5년)') + ck('far', '다른 연식(6년 이상 차이)') + '</div>' +
+        '<div class="twr sub">' + (g < 9 ? '기본으로 같은 ' + g + '급지 구에서 찾아요. ' : '급지가 없는 지역이라 같은 구에서 찾아요. ') + '구 ' + done + '/' + T.sel.length + '곳 살펴봄' + (done < T.sel.length ? ' · 구마다 처음엔 10~20초' : '') + '</div></div>' +
+        (T.base && !T.base.ok ? '<div class="em">' + esc(T.base.note) + '</div>' :
+         !T.base ? '<div class="em">고른 단지 흐름을 만드는 중…</div>' :
+         list.length ? list.map(function (t, i) {
+          var yd = by && t.by ? t.by - by : null;
+          return '<div class="it' + (have[t.key] ? ' done' : '') + '" data-t="' + all.indexOf(t) + '"><div class="l"><div class="nm">' + esc(t.name) + (have[t.key] ? ' <small style="color:var(--sub)">· 이미 있어요</small>' : '') + '</div><div class="ch"><span>' + esc(regName(t.code)) + '</span><span>' + esc(t.umd) + '</span>' +
+            (t.by ? '<span' + (yd != null && Math.abs(yd) > 5 ? ' class="y"' : '') + '>연식: ' + t.by + (yd ? ' (' + (yd > 0 ? '+' : '') + yd + '년)' : '') + '</span>' : '') + '<span' + (T.base.grp && t.grp !== T.base.grp ? ' class="y"' : '') + '>' + grpTxt(t.grp) + '</span></div></div>' +
+            '<div class="gp"><span class="sim">흐름 ' + t.corr + '% 비슷</span><br>평당 ' + t.ppy.toLocaleString() + '만 (' + (t.gap > 0 ? '+' : '') + t.gap + '%)</div></div>';
+        }).join('') : '<div class="em">' + (done < T.sel.length ? '찾는 중이에요…' : '조건에 맞는 쌍둥이 단지가 없어요. 평형·연식 체크를 늘리거나 다른 구를 더해 보세요.') + '</div>') +
+        '<div class="em" style="font-size:11.5px">「흐름 비슷」은 해마다 오르내린 비율이 얼마나 같이 움직였는지예요. 누르면 이 묶음 그래프에 비교 단지로 들어가요.</div>';
+      box._all = all;
+    };
+    var queue = function () {
+      if (!T.base || !T.base.ok) return;
+      var running = Object.keys(T.busy).length;
+      T.sel.forEach(function (c) {
+        if (running >= 2 || T.res[c] || T.busy[c]) return;
+        running++; T.busy[c] = 1;
+        var fam = C.reg[c] ? C.reg[c].fam : [c];
+        run('cmpTwinsIn', T.base, fam).then(function (r) { T.res[c] = r.list || []; }, function () { T.res[c] = []; })
+          .then(function () { delete T.busy[c]; if (box.classList.contains('on')) { paint(); queue(); } });
+      });
+    };
+    box.onmousedown = function (ev) {
+      if (ev.target.closest('select,input,label')) return;
+      ev.preventDefault();
+      if (ev.target.closest('[data-x]')) return close();
+      var rm = ev.target.closest('[data-rm]'); if (rm) { T.sel = T.sel.filter(function (c) { return c !== rm.dataset.rm; }); paint(); return; }
+      var t = ev.target.closest('.it[data-t]'); if (!t) return;
+      var tw = box._all[+t.dataset.t]; if (!tw) return;
+      if (p.items.some(function (x) { return x.key === tw.key; })) return;
+      var e = C.flat.filter(function (x) { return x.code === tw.code && x.key === tw.key; })[0] ||
+        { key: tw.key, code: tw.code, fam: C.reg[tw.code] ? C.reg[tw.code].fam : [tw.code], name: tw.name, umd: tw.umd, by: tw.by, areas: [], alias: [] };
+      var slot = p.items.filter(function (x) { return !x.key; })[0];
+      if (!slot) { if (p.items.length >= 10) return status(p, '한 묶음에는 단지를 10개까지 넣을 수 있어요', 'err'); slot = emptyItem(p.items.length); p.items.push(slot); }
+      pick(p, slot, e);
+      var ar = (e.areas || []).filter(function (a) { return twGrp(a[0]) === tw.grp; }).sort(function (a, b) { return b[1] - a[1]; })[0];
+      if (ar) { var same = e.areas.filter(function (a) { return Math.floor(a[0]) === Math.floor(ar[0]); }); slot.area = same.length > 1 ? 'g' + Math.floor(ar[0]) : 'a' + ar[0]; save(); renderPanel(p); drawPanel(p); }
+    };
+    box.onchange = function (ev) {
+      if (ev.target.dataset.f) { T.f[ev.target.dataset.f] = ev.target.checked ? 1 : 0; paint(); return; }
+      if (ev.target.dataset.add && ev.target.value) { T.sel.push(ev.target.value); paint(); queue(); }
+    };
+    paint();
+    run('cmpTwinBase', it.fam, it.key, am).then(function (b) { T.base = b; paint(); queue(); })
+      .catch(function (e) { T.base = { ok: false, note: '쌍둥이 단지를 못 찾았어요: ' + e.message }; paint(); });
   }
   function areaOpts(it) {
     if (!it.key || !it.areas || !it.areas.length) return '<option value="">—</option>';
@@ -2302,6 +2409,7 @@ body.cmpOn .wrap{padding-bottom:0}
       var row = e.target.closest('.crow'); if (!row) return; var i = +row.dataset.i, it = p.items[i];
       if (e.target.dataset.a === 'del') { p.items.splice(i, 1); if (p.items.length < 1) p.items.push(emptyItem(0)); save(); renderPanel(p); }
       if (e.target.dataset.a === 'eye') { it.hide = it.hide ? 0 : 1; save(); renderPanel(p); }
+      if (e.target.dataset.a === 'twin') openTwins(p, row, it);
     });
   }
   function paintRange(p, box) {
