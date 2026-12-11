@@ -2265,18 +2265,34 @@ body.cmpOn .wrap{padding-bottom:0}
   }
   // 미리 만든 흐름표(지역별)를 받아 브라우저에 쌓아두고, 쌍둥이 비교는 브라우저에서 바로 해요
   C.tw = C.tw || {}; C.twP = C.twP || {};
-  function twGet(codes) {
+  function twGet(codes, tick) {
     var need = codes.filter(function (c) { return !C.tw[c]; });
     if (!need.length) return Promise.resolve();
     var kv = typeof KV !== 'undefined' ? Promise.all(need.map(function (c) { return KV.get('tw3:' + c); })) : Promise.resolve(need.map(function () { return null; }));
     return kv.then(function (arr) {
       var have = {}; arr.forEach(function (x, i) { if (x && x.list) { C.tw[need[i]] = x; have[need[i]] = x.at; } });
+      var tries = 0, polls = 0, t0 = Date.now();
+      // 큰 구는 서버가 흐름표를 처음 만드는 동안 연결이 끊길 수 있어요 → 잠깐 기다렸다 다시 물어봐요 (그사이 서버는 계속 만들어요)
+      var call = function (cs) {
+        return run('cmpTwData', cs, have).catch(function (e) {
+          if (++tries > 4 || /AUTH:/.test(e.message)) throw e;
+          return new Promise(function (ok) { setTimeout(ok, 15000); }).then(function () { return call(cs); });
+        });
+      };
       var ask = function (cs) {
-        return run('cmpTwData', cs, have).then(function (r) {
+        return call(cs).then(function (r) {
+          if (r.ver !== 'v3') throw new Error('Apps Script 쪽 코드가 예전 것이에요. Code.gs를 새로 붙여넣고 새 버전으로 배포해 주세요 (예전 방식은 평당가로 비교해서 평형이 다른 단지가 잘못 붙어요)');
           return Promise.all(Object.keys(r.data || {}).map(function (c) {
             var d = r.data[c]; if (d.same) return;
             return unzip(d.z).then(function (o) { var v = { at: d.at, q0: o.q0, list: o.list || [] }; C.tw[c] = v; if (typeof KV !== 'undefined') KV.put('tw3:' + c, v); });
-          })).then(function () { if (r.pending && r.pending.length) return ask(r.pending); });
+          })).then(function () {
+            if (!r.pending || !r.pending.length) return;
+            // 없는 흐름표는 서버가 뒤에서 만들어요 → 8초마다 다 됐는지 물어봐요 (처음 한 번만 1~3분)
+            if (r.err && polls > 3) throw new Error(r.err);
+            if (++polls > 45) throw new Error('흐름표를 만드는 데 너무 오래 걸려요. 잠시 뒤 다시 눌러 주세요');
+            if (tick) tick('서버가 흐름표를 만드는 중이에요… ' + Math.round((Date.now() - t0) / 1000) + '초 (구 ' + r.pending.length + '곳 남음 · 처음 한 번만 1~3분, 그다음부턴 바로 떠요)');
+            return new Promise(function (ok) { setTimeout(ok, 8000); }).then(function () { return ask(r.pending); });
+          });
         });
       };
       // 브라우저에 있는 것도 서버에 새로 만든 게 있는지 물어봐요 (같으면 아주 짧게 끝나요)
@@ -2352,9 +2368,9 @@ body.cmpOn .wrap{padding-bottom:0}
           '· <b>전고점 차이</b>: 21~22년 가장 높던 가격 차이 (두 단지의 「원래 사이」)<br>· <b>지금 차이</b>: 최근 1년 평균 가격 차이<br>' +
           '· <b>괴리</b> = 지금 차이 − 전고점 차이. <b>−5%p 이하</b>면 쌍둥이가 원래보다 싸진 것 → <span class="tag cheap">저평가 후보</span>, <b>+5%p 이상</b>이면 원래보다 비싸진 것 → <span class="tag hot">고평가 주의</span><br>' +
           '· 벌어진 이유(재건축·학군·교통 호재나 악재)를 먼저 확인하세요. 흐름이 닮아도 이유가 있으면 차이가 정상일 수 있어요.</div>' : '') +
-        '<div class="twr sub">' + (g < 9 ? '처음엔 같은 ' + g + '급지 구에서 찾아요. ' : '급지가 없는 지역이라 처음엔 같은 구에서 찾아요. ') + '쌍둥이 점수 ' + T.thr + '% 이상만 보여요 · 구 ' + done + '/' + T.sel.length + '곳 살펴봄' + (done < T.sel.length ? ' · 처음 보는 구만 몇 초 걸리고, 그다음부턴 바로 떠요' : '') + '</div></div>' +
+        '<div class="twr sub">' + (g < 9 ? '처음엔 같은 ' + g + '급지 구에서 찾아요. ' : '급지가 없는 지역이라 처음엔 같은 구에서 찾아요. ') + '쌍둥이 점수 ' + T.thr + '% 이상만 보여요 · 구 ' + done + '/' + T.sel.length + '곳 살펴봄' + (done < T.sel.length ? ' · 처음 보는 구만 시간이 걸리고, 그다음부턴 바로 떠요' : '') + (T.note && T.base ? '<br>⏳ ' + esc(T.note) : '') + '</div></div>' +
         (T.base && !T.base.ok ? '<div class="em">' + esc(T.base.note) + '</div>' :
-         !T.base ? '<div class="em">고른 단지 흐름을 만드는 중…</div>' :
+         !T.base ? '<div class="em">' + esc(T.note || '고른 단지 흐름을 불러오는 중…') + '</div>' :
          list.length ? '<div class="twsum"><div><b>' + list.length + '</b>곳<small>쌍둥이 후보</small></div><div><b>' + best.score + '%</b><small>' + esc(best.name) + '</small></div><div><b class="' + (nCheap ? 'c' : '') + '">' + nCheap + '</b>곳<small>저평가 후보</small></div><div><b>' + (maxDv > 0 ? '+' : '') + maxDv + '%p</b><small>가장 큰 괴리</small></div></div>' + list.map(function (t, i) {
           var yd = by && t.by ? t.by - by : null;
           return '<div class="it' + (have[t.key] ? ' done' : '') + '" data-t="' + all.indexOf(t) + '"><div class="l"><div class="nm">' + esc(t.name) + (have[t.key] ? ' <small style="color:var(--sub)">· 이미 있어요</small>' : '') + '</div><div class="ch"><span>' + esc(regName(t.code)) + '</span><span>' + esc(t.umd) + '</span>' +
@@ -2386,7 +2402,7 @@ body.cmpOn .wrap{padding-bottom:0}
         if (famOf(c).every(function (cd) { return C.tw[cd]; })) { compute(c); return; }
         if (running >= 2) return;
         running++; T.busy[c] = 1;
-        twGet(famOf(c)).then(function () { compute(c); }, function () { T.res[c] = []; })
+        twGet(famOf(c), function (m) { T.note = m; if (box.classList.contains('on')) paint(); }).then(function () { compute(c); T.note = ''; }, function (e) { T.res[c] = []; T.note = (C.reg[c] ? C.reg[c].name : c) + ': ' + e.message; })
           .then(function () { delete T.busy[c]; if (box.classList.contains('on')) { paint(); queue(); } });
       });
       paint();
@@ -2421,7 +2437,8 @@ body.cmpOn .wrap{padding-bottom:0}
     };
     paint();
     // 고른 단지 흐름: 그 지역 흐름표에서 꺼내요 (같은 평형대 우선, 없으면 거래가 가장 많은 평형)
-    twGet(it.fam || [it.code]).then(function () {
+    twGet(it.fam || [it.code], function (m) { T.note = m; paint(); }).then(function () {
+      T.note = '';
       var mine = [];
       (it.fam || [it.code]).forEach(function (cd) { ((C.tw[cd] || {}).list || []).forEach(function (r) { if (r[0] === it.key) mine.push(r); }); });
       var cnt = function (r) { return r[5].filter(function (x) { return x; }).length; };
