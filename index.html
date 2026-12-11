@@ -1829,6 +1829,15 @@ body.cmpOn .wrap{padding-bottom:0}
 .ctw .chip i{font-style:normal;cursor:pointer;opacity:.6}.ctw .chip i:hover{opacity:1}
 .ctw select{font:inherit;font-size:12px;border:1px dashed #f9a8d4;border-radius:12px;padding:2px 6px;background:#fff;color:#9d174d}
 .ctw label{display:inline-flex;align-items:center;gap:3px;cursor:pointer}
+.ctw .twr select:not([data-add]){border-style:solid;border-color:#e2e8f0;color:#334155}
+.ctw .twh{margin-left:auto;border:1px solid #e2e8f0;background:#fff;border-radius:12px;padding:2px 9px;font-size:12px;cursor:pointer;color:#475569}
+.ctw .twhelp{background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;margin-top:6px;line-height:1.6;color:#7c2d12;font-size:12px}
+.ctw .twsum{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px 12px;border-bottom:1px solid #f1f5f9}
+.ctw .twsum div{background:#fafafa;border:1px solid #f1f5f9;border-radius:8px;padding:6px 8px;font-size:12px;color:var(--sub);min-width:0}
+.ctw .twsum b{font-size:16px;color:var(--ink);margin-right:2px}.ctw .twsum small{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctw b.c{color:#2563eb}.ctw b.h{color:#dc2626}
+.ctw .tag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:9px;padding:0 6px;vertical-align:1px}
+.ctw .tag.cheap{background:#dbeafe;color:#1d4ed8}.ctw .tag.hot{background:#fee2e2;color:#b91c1c}
 .csug .it{padding:8px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer}
 .csug .it:hover,.csug .it.k{background:#f8fafc}
 .csug .nm{font-weight:700;font-size:13.5px}
@@ -2241,7 +2250,9 @@ body.cmpOn .wrap{padding-bottom:0}
   // ───── 쌍둥이 단지 ─────
   function areaNum(it) { var m = String(it.area || '').match(/[\d.]+/); return m ? Number(m[0]) : 0; }
   function twGrp(a) { return a < 45 ? 40 : a < 66 ? 59 : a < 80 ? 74 : a < 95 ? 84 : a < 120 ? 101 : 135; }
-  function grpTxt(g) { return g === 40 ? '전용 40㎡대 이하' : g === 135 ? '전용 120㎡ 이상' : '전용 ' + g + '㎡대'; }
+  function grpTxt(a) { return '전용 ' + a + '㎡'; }
+  function eok(v) { return (v / 10000).toFixed(2).replace(/0$/, '') + '억'; }
+  function sameArea(a, b) { return Math.abs(a - b) <= 6; }   // 같은 평형: 전용 ±6㎡
   // 지역 코드 → 급지 (시세 대시보드의 급지표를 그대로 써요)
   function gradeOfCode(code) {
     var r = C.reg[code]; if (!r || typeof GRADE === 'undefined') return 9;
@@ -2257,14 +2268,14 @@ body.cmpOn .wrap{padding-bottom:0}
   function twGet(codes) {
     var need = codes.filter(function (c) { return !C.tw[c]; });
     if (!need.length) return Promise.resolve();
-    var kv = typeof KV !== 'undefined' ? Promise.all(need.map(function (c) { return KV.get('tw2:' + c); })) : Promise.resolve(need.map(function () { return null; }));
+    var kv = typeof KV !== 'undefined' ? Promise.all(need.map(function (c) { return KV.get('tw3:' + c); })) : Promise.resolve(need.map(function () { return null; }));
     return kv.then(function (arr) {
       var have = {}; arr.forEach(function (x, i) { if (x && x.list) { C.tw[need[i]] = x; have[need[i]] = x.at; } });
       var ask = function (cs) {
         return run('cmpTwData', cs, have).then(function (r) {
           return Promise.all(Object.keys(r.data || {}).map(function (c) {
             var d = r.data[c]; if (d.same) return;
-            return unzip(d.z).then(function (o) { var v = { at: d.at, q0: o.q0, list: o.list || [] }; C.tw[c] = v; if (typeof KV !== 'undefined') KV.put('tw2:' + c, v); });
+            return unzip(d.z).then(function (o) { var v = { at: d.at, q0: o.q0, list: o.list || [] }; C.tw[c] = v; if (typeof KV !== 'undefined') KV.put('tw3:' + c, v); });
           })).then(function () { if (r.pending && r.pending.length) return ask(r.pending); });
         });
       };
@@ -2273,9 +2284,9 @@ body.cmpOn .wrap{padding-bottom:0}
     });
   }
   function twLv(sm) { var a = sm.slice(-4).filter(function (x) { return x; }); if (!a.length) a = sm.filter(function (x) { return x; }).slice(-2); return a.length ? a.reduce(function (t, x) { return t + x; }, 0) / a.length : null; }
-  // 쌍둥이 점수: 전고점이 가장 중요해요 (60%) + 전저점(20%) + 지금 가격(20%, 조금 차이는 괜찮게)
-  // 분기 번호: 2013년 1분기가 0 → 전고점 구간 2020~2022년 상반기(28~37), 전저점 구간 2022년 하반기~2024년 상반기(38~45)
-  var TW_PK = [28, 37], TW_TR = [38, 45];
+  // 쌍둥이 점수: 실제 매매가(타입별) 기준. 전고점이 가장 중요해요 (60%) + 전저점(20%) + 지금 가격(20%, 조금 차이는 괜찮게)
+  // 분기 번호: 2013년 1분기가 0 → 전고점 구간 21.01~22.12(32~39), 전저점 구간 22.01~24.12(36~47) — 그래프 아래 「현재 요약」과 같은 기준
+  var TW_PK = [32, 39], TW_TR = [36, 47];
   function twWin(a, w, f) { var v = a.slice(w[0], w[1] + 1).filter(function (x) { return x; }); return v.length ? f.apply(null, v) : null; }
   function twin(a, b) {
     var pa = twWin(a, TW_PK, Math.max), pb = twWin(b, TW_PK, Math.max), ta = twWin(a, TW_TR, Math.min), tb = twWin(b, TW_TR, Math.min), la = twLv(a), lb = twLv(b);
@@ -2299,7 +2310,7 @@ body.cmpOn .wrap{padding-bottom:0}
     if (box.classList.contains('on')) { box.classList.remove('on'); btn.classList.remove('on'); return; }
     btn.classList.add('on'); box.classList.add('on');
     var g = gradeOfCode(it.code), am = areaNum(it);
-    var T = { base: null, sel: [], res: {}, busy: {}, f: { same: 1, diff: 0, near: 1, far: 1 } };
+    var T = { base: null, sel: [], res: {}, busy: {}, f: { same: 1, diff: 0, near: 1, far: 1 }, thr: 90, sort: 'score', help: 0 };
     var gradeCodes = function (gg) { return twRegions().filter(function (r) { return gradeOfCode(r.code) === gg; }).map(function (r) { return r.code; }); };
     var startSel = function () { var a = g < 9 ? gradeCodes(g) : []; if (a.indexOf(it.code) < 0) a.unshift(it.code); return a; };
     T.sel = startSel();
@@ -2309,12 +2320,13 @@ body.cmpOn .wrap{padding-bottom:0}
       var by = Number(it.by) || 0, all = [];
       T.sel.forEach(function (c) { (T.res[c] || []).forEach(function (t) { all.push(t); }); });
       var list = all.filter(function (t) {
-        if (t.score < 90) return false;
-        var same = !T.base || t.grp === T.base.grp || !T.base.grp;
+        if (t.score < T.thr) return false;
+        var same = !T.base || !T.base.area || sameArea(t.grp, T.base.area);
         if (same ? !T.f.same : !T.f.diff) return false;
         if (by && t.by) { var near = Math.abs(t.by - by) <= 5; if (near ? !T.f.near : !T.f.far) return false; }
         return true;
-      }).sort(function (a, b) { return b.score - a.score; }).slice(0, 15);
+      }).sort(T.sort === 'cheap' ? function (a, b) { return a.dv - b.dv || b.score - a.score; } : function (a, b) { return b.score - a.score; }).slice(0, 20);
+      var nCheap = list.filter(function (t) { return t.dv <= -5; }).length, best = list[0], maxDv = list.reduce(function (m, t) { return Math.abs(t.dv) > Math.abs(m) ? t.dv : m; }, 0);
       var done = T.sel.filter(function (c) { return T.res[c]; }).length;
       // 다른 구로 바꾸기: 급지 순서대로 (1급지 → 5급지 → 그외는 시·도별)
       var opts = '<option value="">↺ 다른 구로 바꾸기</option><option value="@start">처음처럼 (같은 ' + (g < 9 ? g + '급지' : '구') + ')</option><optgroup label="급지 전체 고르기">';
@@ -2328,21 +2340,30 @@ body.cmpOn .wrap{padding-bottom:0}
       twRegions().forEach(function (r) { if (gradeOfCode(r.code) === 9) (sidos[r.sido] = sidos[r.sido] || []).push(r); });
       Object.keys(sidos).forEach(function (sd) { opts += '<optgroup label="그외 · ' + esc(sd) + '">' + sidos[sd].map(function (r) { return '<option value="' + r.code + '">' + esc(r.name) + '</option>'; }).join('') + '</optgroup>'; });
       var ck = function (k, t) { return '<label><input type="checkbox" data-f="' + k + '"' + (T.f[k] ? ' checked' : '') + '>' + t + '</label>'; };
-      box.innerHTML = '<div class="hd"><span><b>👯 쌍둥이 단지</b> · 「' + esc(it.name) + '」' + (T.base && T.base.ok ? ' 전고점 평당 ' + T.base.pk.toLocaleString() + '만 · 지금 ' + T.base.ppy.toLocaleString() + '만 (' + (T.base.grp ? grpTxt(T.base.grp) : '모든 평형') + ')' : '') + '</span><button data-x="1" title="닫기">✕</button></div>' +
+      box.innerHTML = '<div class="hd"><span><b>👯 쌍둥이 단지</b> · 「' + esc(it.name) + '」' + (T.base && T.base.ok ? ' ' + grpTxt(T.base.area) + ' · 전고점 ' + eok(T.base.pk) + ' · 지금 ' + eok(T.base.ppy) : '') + '</span><button data-x="1" title="닫기">✕</button></div>' +
         '<div class="twc"><div class="twr"><span class="lb">찾을 지역</span>' + T.sel.map(function (c) {
           return '<span class="chip">' + esc(C.reg[c] ? C.reg[c].name : c) + (T.busy[c] ? ' ⏳' : T.res[c] ? '' : ' ·') + (T.sel.length > 1 ? '<i data-rm="' + c + '">✕</i>' : '') + '</span>';
         }).join('') + '<select data-add="1">' + opts + '</select></div>' +
         '<div class="twr"><span class="lb">평형</span>' + ck('same', '같은 평형') + ck('diff', '다른 평형') + '<span class="lb" style="margin-left:10px">연식</span>' + ck('near', '비슷한 연식(±5년)') + ck('far', '다른 연식(6년 이상 차이)') + '</div>' +
-        '<div class="twr sub">' + (g < 9 ? '처음엔 같은 ' + g + '급지 구에서 찾아요. ' : '급지가 없는 지역이라 처음엔 같은 구에서 찾아요. ') + '쌍둥이 점수 90% 이상만 보여요 · 구 ' + done + '/' + T.sel.length + '곳 살펴봄' + (done < T.sel.length ? ' · 처음 보는 구만 몇 초 걸리고, 그다음부턴 바로 떠요' : '') + '</div></div>' +
+        '<div class="twr"><span class="lb">기준</span><select data-thr="1">' + [90, 85, 80].map(function (v) { return '<option value="' + v + '"' + (T.thr === v ? ' selected' : '') + '>쌍둥이 ' + v + '% 이상</option>'; }).join('') + '</select>' +
+        '<span class="lb" style="margin-left:10px">순서</span><select data-sort="1"><option value="score"' + (T.sort === 'score' ? ' selected' : '') + '>쌍둥이 점수 높은 순</option><option value="cheap"' + (T.sort === 'cheap' ? ' selected' : '') + '>저평가 후보 먼저(괴리 큰 순)</option></select>' +
+        '<button class="twh" data-help="1">' + (T.help ? '✕ 보는 법 닫기' : '? 보는 법') + '</button></div>' +
+        (T.help ? '<div class="twhelp"><b>쌍둥이 단지</b>는 전고점·전저점이 비슷하게 오르내린 단지예요. 늘 붙어 다니던 두 단지 사이가 갑자기 벌어지면 눈여겨볼 신호예요.<br>' +
+          '· <b>전고점 차이</b>: 21~22년 가장 높던 가격 차이 (두 단지의 「원래 사이」)<br>· <b>지금 차이</b>: 최근 1년 평균 가격 차이<br>' +
+          '· <b>괴리</b> = 지금 차이 − 전고점 차이. <b>−5%p 이하</b>면 쌍둥이가 원래보다 싸진 것 → <span class="tag cheap">저평가 후보</span>, <b>+5%p 이상</b>이면 원래보다 비싸진 것 → <span class="tag hot">고평가 주의</span><br>' +
+          '· 벌어진 이유(재건축·학군·교통 호재나 악재)를 먼저 확인하세요. 흐름이 닮아도 이유가 있으면 차이가 정상일 수 있어요.</div>' : '') +
+        '<div class="twr sub">' + (g < 9 ? '처음엔 같은 ' + g + '급지 구에서 찾아요. ' : '급지가 없는 지역이라 처음엔 같은 구에서 찾아요. ') + '쌍둥이 점수 ' + T.thr + '% 이상만 보여요 · 구 ' + done + '/' + T.sel.length + '곳 살펴봄' + (done < T.sel.length ? ' · 처음 보는 구만 몇 초 걸리고, 그다음부턴 바로 떠요' : '') + '</div></div>' +
         (T.base && !T.base.ok ? '<div class="em">' + esc(T.base.note) + '</div>' :
          !T.base ? '<div class="em">고른 단지 흐름을 만드는 중…</div>' :
-         list.length ? list.map(function (t, i) {
+         list.length ? '<div class="twsum"><div><b>' + list.length + '</b>곳<small>쌍둥이 후보</small></div><div><b>' + best.score + '%</b><small>' + esc(best.name) + '</small></div><div><b class="' + (nCheap ? 'c' : '') + '">' + nCheap + '</b>곳<small>저평가 후보</small></div><div><b>' + (maxDv > 0 ? '+' : '') + maxDv + '%p</b><small>가장 큰 괴리</small></div></div>' + list.map(function (t, i) {
           var yd = by && t.by ? t.by - by : null;
           return '<div class="it' + (have[t.key] ? ' done' : '') + '" data-t="' + all.indexOf(t) + '"><div class="l"><div class="nm">' + esc(t.name) + (have[t.key] ? ' <small style="color:var(--sub)">· 이미 있어요</small>' : '') + '</div><div class="ch"><span>' + esc(regName(t.code)) + '</span><span>' + esc(t.umd) + '</span>' +
-            (t.by ? '<span' + (yd != null && Math.abs(yd) > 5 ? ' class="y"' : '') + '>연식: ' + t.by + (yd ? ' (' + (yd > 0 ? '+' : '') + yd + '년)' : '') + '</span>' : '') + '<span' + (T.base.grp && t.grp !== T.base.grp ? ' class="y"' : '') + '>' + grpTxt(t.grp) + '</span></div></div>' +
-            '<div class="gp"><span class="sim">쌍둥이 ' + t.score + '%</span><br>전고점 ' + t.pk.toLocaleString() + '만 (' + (t.pkGap > 0 ? '+' : '') + t.pkGap + '%) · 전저점 ' + (t.trGap > 0 ? '+' : '') + t.trGap + '% · 지금 ' + (t.gap > 0 ? '+' : '') + t.gap + '%</div></div>';
-        }).join('') : '<div class="em">' + (done < T.sel.length ? '찾는 중이에요…' : '흐름이 90% 이상 맞는 쌍둥이 단지가 없어요. 평형·연식 체크를 늘리거나 다른 구를 더해 보세요.') + '</div>') +
-        '<div class="em" style="font-size:11.5px">「쌍둥이」 점수는 같은 평형 평당가로 <b>전고점(20~22년 상반기 가장 높던 분기)</b>이 얼마나 같은지를 가장 크게(60%) 보고, 전저점(22년 하반기~24년 상반기, 20%)과 지금 가격(20%, 조금 차이는 괜찮게)을 더해요. 90% 이상만 보여줘요. 누르면 이 묶음 그래프에 비교 단지로 들어가요.</div>';
+            (t.by ? '<span' + (yd != null && Math.abs(yd) > 5 ? ' class="y"' : '') + '>연식: ' + t.by + (yd ? ' (' + (yd > 0 ? '+' : '') + yd + '년)' : '') + '</span>' : '') + '<span' + (T.base.area && !sameArea(t.grp, T.base.area) ? ' class="y"' : '') + '>' + grpTxt(t.grp) + '</span></div></div>' +
+            '<div class="gp"><span class="sim">쌍둥이 ' + t.score + '%</span>' + (t.dv <= -5 ? ' <span class="tag cheap">저평가 후보</span>' : t.dv >= 5 ? ' <span class="tag hot">고평가 주의</span>' : '') +
+              '<br>전고점 ' + eok(t.pk) + ' (' + (t.pkGap > 0 ? '+' : '') + t.pkGap + '%) · 전저점 ' + eok(t.tr) + ' (' + (t.trGap > 0 ? '+' : '') + t.trGap + '%)' +
+              '<br>지금 ' + eok(t.ppy) + ' (' + (t.gap > 0 ? '+' : '') + t.gap + '%) · 괴리 <b class="' + (t.dv <= -5 ? 'c' : t.dv >= 5 ? 'h' : '') + '">' + (t.dv > 0 ? '+' : '') + t.dv + '%p</b></div></div>';
+        }).join('') : '<div class="em">' + (done < T.sel.length ? '찾는 중이에요…' : '쌍둥이 점수 ' + T.thr + '% 이상인 단지가 없어요. 기준을 낮추거나 평형·연식 체크를 늘리거나 다른 구로 바꿔 보세요.') + '</div>') +
+        '<div class="em" style="font-size:11.5px">「쌍둥이」 점수는 타입별 실제 매매가로 <b>전고점(21~22년 가장 높던 분기)</b>이 얼마나 같은지를 가장 크게(60%) 보고, 전저점(22~24년, 20%)과 지금 가격(20%, 조금 차이는 괜찮게)을 더해요. 평형이 달라도 매매가가 같아야 쌍둥이예요. 누르면 이 묶음 그래프에 비교 단지로 들어가요.</div>';
       box._all = all;
     };
     var famOf = function (c) { return C.reg[c] ? C.reg[c].fam : [c]; };
@@ -2352,7 +2373,7 @@ body.cmpOn .wrap{padding-bottom:0}
         ((C.tw[cd] || {}).list || []).forEach(function (r) {
           if (r[0] === it.key) return;
           var m = twin(mine, r[5]); if (!m || m.score < 70) return;
-          out.push({ code: cd, key: r[0], name: r[1], umd: r[2], by: r[3], grp: r[4], score: m.score, pk: m.pk, pkGap: m.pkGap, tr: m.tr, trGap: m.trGap, gap: m.gap, ppy: m.cur });
+          out.push({ code: cd, key: r[0], name: r[1], umd: r[2], by: r[3], grp: r[4], score: m.score, pk: m.pk, pkGap: m.pkGap, tr: m.tr, trGap: m.trGap, gap: m.gap, ppy: m.cur, dv: Math.round((m.gap - m.pkGap) * 10) / 10 });
         });
       });
       T.res[c] = out;
@@ -2374,6 +2395,8 @@ body.cmpOn .wrap{padding-bottom:0}
       if (ev.target.closest('select,input,label')) return;
       ev.preventDefault();
       if (ev.target.closest('[data-x]')) return close();
+      if (ev.target.closest('[data-help]')) { T.help = T.help ? 0 : 1; paint(); return; }
+      if (T.help && !ev.target.closest('.twhelp')) { T.help = 0; paint(); }   // 보는 법은 누를 때만 잠깐 보여요 (다른 곳을 누르면 닫혀요)
       var rm = ev.target.closest('[data-rm]'); if (rm) { T.sel = T.sel.filter(function (c) { return c !== rm.dataset.rm; }); paint(); return; }
       var t = ev.target.closest('.it[data-t]'); if (!t) return;
       var tw = box._all[+t.dataset.t]; if (!tw) return;
@@ -2383,11 +2406,13 @@ body.cmpOn .wrap{padding-bottom:0}
       var slot = p.items.filter(function (x) { return !x.key; })[0];
       if (!slot) { if (p.items.length >= 10) return status(p, '한 묶음에는 단지를 10개까지 넣을 수 있어요', 'err'); slot = emptyItem(p.items.length); p.items.push(slot); }
       pick(p, slot, e);
-      var ar = (e.areas || []).filter(function (a) { return twGrp(a[0]) === tw.grp; }).sort(function (a, b) { return b[1] - a[1]; })[0];
+      var ar = (e.areas || []).filter(function (a) { return Math.abs(a[0] - tw.grp) <= 2; }).sort(function (a, b) { return b[1] - a[1]; })[0];
       if (ar) { var same = e.areas.filter(function (a) { return Math.floor(a[0]) === Math.floor(ar[0]); }); slot.area = same.length > 1 ? 'g' + Math.floor(ar[0]) : 'a' + ar[0]; save(); renderPanel(p); drawPanel(p); }
     };
     box.onchange = function (ev) {
       if (ev.target.dataset.f) { T.f[ev.target.dataset.f] = ev.target.checked ? 1 : 0; paint(); return; }
+      if (ev.target.dataset.thr) { T.thr = Number(ev.target.value); paint(); return; }
+      if (ev.target.dataset.sort) { T.sort = ev.target.value; paint(); return; }
       if (ev.target.dataset.add && ev.target.value) {
         var v = ev.target.value;
         T.sel = v === '@start' ? startSel() : v.indexOf('@g') === 0 ? gradeCodes(+v.slice(2)) : [v];
@@ -2399,11 +2424,12 @@ body.cmpOn .wrap{padding-bottom:0}
     twGet(it.fam || [it.code]).then(function () {
       var mine = [];
       (it.fam || [it.code]).forEach(function (cd) { ((C.tw[cd] || {}).list || []).forEach(function (r) { if (r[0] === it.key) mine.push(r); }); });
-      var want = am ? twGrp(am) : 0, cnt = function (r) { return r[5].filter(function (x) { return x; }).length; };
-      var hit = mine.filter(function (r) { return r[4] === want; })[0] || mine.sort(function (a, b) { return cnt(b) - cnt(a); })[0];
+      var cnt = function (r) { return r[5].filter(function (x) { return x; }).length; };
+      var hit = am ? mine.filter(function (r) { return Math.abs(r[4] - am) <= 3; }).sort(function (a, b) { return Math.abs(a[4] - am) - Math.abs(b[4] - am) || cnt(b) - cnt(a); })[0] : null;
+      hit = hit || mine.sort(function (a, b) { return cnt(b) - cnt(a); })[0];
       var pkOk = hit && twWin(hit[5], TW_PK, Math.max) && twWin(hit[5], TW_TR, Math.min);
-      T.base = pkOk ? { ok: true, grp: hit[4], sm: hit[5], ppy: Math.round(twLv(hit[5])), pk: Math.round(twWin(hit[5], TW_PK, Math.max)) }
-        : { ok: false, note: hit ? '고른 단지는 20~22년 전고점이나 22~24년 전저점 때 거래가 적어서 쌍둥이를 찾기 어려워요' : '고른 단지 매매 거래가 적어서 비교하기 어려워요' };
+      T.base = pkOk ? { ok: true, area: hit[4], sm: hit[5], ppy: Math.round(twLv(hit[5])), pk: Math.round(twWin(hit[5], TW_PK, Math.max)) }
+        : { ok: false, note: hit ? '고른 단지(이 평형)는 21~22년 전고점이나 22~24년 전저점 때 거래가 적어서 쌍둥이를 찾기 어려워요. 다른 평형을 골라 보세요' : '고른 단지 매매 거래가 적어서 비교하기 어려워요' };
       paint(); queue();
     }).catch(function (e) { T.base = { ok: false, note: '쌍둥이 단지를 못 찾았어요: ' + e.message }; paint(); });
   }
