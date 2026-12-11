@@ -2300,16 +2300,22 @@ body.cmpOn .wrap{padding-bottom:0}
     });
   }
   function twLv(sm) { var a = sm.slice(-4).filter(function (x) { return x; }); if (!a.length) a = sm.filter(function (x) { return x; }).slice(-2); return a.length ? a.reduce(function (t, x) { return t + x; }, 0) / a.length : null; }
-  // 쌍둥이 점수: 실제 매매가(타입별) 기준. 전고점이 가장 중요해요 (60%) + 전저점(20%) + 지금 가격(20%, 조금 차이는 괜찮게)
-  // 분기 번호: 2013년 1분기가 0 → 전고점 구간 21.01~22.12(32~39), 전저점 구간 22.01~24.12(36~47) — 그래프 아래 「현재 요약」과 같은 기준
-  var TW_PK = [32, 39], TW_TR = [36, 47];
+  // 쌍둥이 점수: 실제 매매가(타입별) 기준 — 그래프 선이 겹쳐 가야 쌍둥이예요
+  //  전고점(21~22년 높은 두 분기 평균) 35% + 전저점(22~24년 낮은 두 분기 평균) 15% + 19년부터 지금까지 선 간격(평균) 30% + 지금 가격 20%
+  // 분기 번호: 2013년 1분기가 0 → 전고점 구간 21.01~22.12(32~39), 전저점 구간 22.01~24.12(36~47)
+  var TW_PK = [32, 39], TW_TR = [36, 47], TW_P0 = 24;
   function twWin(a, w, f) { var v = a.slice(w[0], w[1] + 1).filter(function (x) { return x; }); return v.length ? f.apply(null, v) : null; }
+  function twTop2(a, w, hi) { var v = a.slice(w[0], w[1] + 1).filter(function (x) { return x; }).sort(function (x, y) { return hi ? y - x : x - y; }); return v.length >= 2 ? (v[0] + v[1]) / 2 : null; }
+  function twSm3(a) { return a.map(function (x, i) { if (!x) return null; var v = [a[i - 1], x, a[i + 1]].filter(function (y) { return y; }); return v.reduce(function (t, y) { return t + y; }, 0) / v.length; }); }
   function twin(a, b) {
-    var pa = twWin(a, TW_PK, Math.max), pb = twWin(b, TW_PK, Math.max), ta = twWin(a, TW_TR, Math.min), tb = twWin(b, TW_TR, Math.min), la = twLv(a), lb = twLv(b);
+    var pa = twTop2(a, TW_PK, 1), pb = twTop2(b, TW_PK, 1), ta = twTop2(a, TW_TR, 0), tb = twTop2(b, TW_TR, 0), la = twLv(a), lb = twLv(b);
     if (!pa || !pb || !ta || !tb || !la || !lb) return null;
-    var S = function (r, k) { return Math.max(0, 100 - k * Math.abs(Math.log(r))); };
-    var sp = S(pb / pa, 200), st = S(tb / ta, 200), sc = S(lb / la, 100);
-    return { score: Math.round(0.6 * sp + 0.2 * st + 0.2 * sc), pk: Math.round(pb), pkGap: Math.round((pb / pa - 1) * 1000) / 10, tr: Math.round(tb), trGap: Math.round((tb / ta - 1) * 1000) / 10, cur: Math.round(lb), gap: Math.round((lb / la - 1) * 1000) / 10 };
+    var A = twSm3(a), B = twSm3(b), s = 0, n = 0;
+    for (var q = TW_P0; q < a.length && q < b.length; q++) if (A[q] && B[q]) { s += Math.abs(Math.log(B[q] / A[q])); n++; }
+    if (n < 12) return null;   // 19년부터 같이 거래된 분기가 3년치는 있어야 선을 견줄 수 있어요
+    var S = function (x, k) { return Math.max(0, 100 - k * x); };
+    var dP = Math.abs(Math.log(pb / pa)), dT = Math.abs(Math.log(tb / ta)), dW = s / n, dC = Math.abs(Math.log(lb / la));
+    return { score: Math.round(0.35 * S(dP, 250) + 0.15 * S(dT, 250) + 0.3 * S(dW, 250) + 0.2 * S(dC, 150)), pk: Math.round(pb), pkGap: Math.round((pb / pa - 1) * 1000) / 10, tr: Math.round(tb), trGap: Math.round((tb / ta - 1) * 1000) / 10, cur: Math.round(lb), gap: Math.round((lb / la - 1) * 1000) / 10 };
   }
   function twMatch(a, b) {
     var lr = [];
@@ -2379,7 +2385,7 @@ body.cmpOn .wrap{padding-bottom:0}
               '<br>전고점 ' + eok(t.pk) + ' (' + (t.pkGap > 0 ? '+' : '') + t.pkGap + '%) · 전저점 ' + eok(t.tr) + ' (' + (t.trGap > 0 ? '+' : '') + t.trGap + '%)' +
               '<br>지금 ' + eok(t.ppy) + ' (' + (t.gap > 0 ? '+' : '') + t.gap + '%) · 괴리 <b class="' + (t.dv <= -5 ? 'c' : t.dv >= 5 ? 'h' : '') + '">' + (t.dv > 0 ? '+' : '') + t.dv + '%p</b></div></div>';
         }).join('') : '<div class="em">' + (done < T.sel.length ? '찾는 중이에요…' : '쌍둥이 점수 ' + T.thr + '% 이상인 단지가 없어요. 기준을 낮추거나 평형·연식 체크를 늘리거나 다른 구로 바꿔 보세요.') + '</div>') +
-        '<div class="em" style="font-size:11.5px">「쌍둥이」 점수는 타입별 실제 매매가로 <b>전고점(21~22년 가장 높던 분기)</b>이 얼마나 같은지를 가장 크게(60%) 보고, 전저점(22~24년, 20%)과 지금 가격(20%, 조금 차이는 괜찮게)을 더해요. 평형이 달라도 매매가가 같아야 쌍둥이예요. 누르면 이 묶음 그래프에 비교 단지로 들어가요.</div>';
+        '<div class="em" style="font-size:11.5px">「쌍둥이」 점수는 타입별 실제 매매가로 <b>전고점(21~22년)</b>이 얼마나 같은지(35%), <b>19년부터 지금까지 그래프 선이 얼마나 붙어 다녔는지</b>(30%), 전저점(22~24년, 15%), 지금 가격(20%)을 함께 봐요. 평형이 달라도 매매가가 같아야 쌍둥이예요. 누르면 이 묶음 그래프에 비교 단지로 들어가요.</div>';
       box._all = all;
     };
     var famOf = function (c) { return C.reg[c] ? C.reg[c].fam : [c]; };
@@ -2444,8 +2450,8 @@ body.cmpOn .wrap{padding-bottom:0}
       var cnt = function (r) { return r[5].filter(function (x) { return x; }).length; };
       var hit = am ? mine.filter(function (r) { return Math.abs(r[4] - am) <= 3; }).sort(function (a, b) { return Math.abs(a[4] - am) - Math.abs(b[4] - am) || cnt(b) - cnt(a); })[0] : null;
       hit = hit || mine.sort(function (a, b) { return cnt(b) - cnt(a); })[0];
-      var pkOk = hit && twWin(hit[5], TW_PK, Math.max) && twWin(hit[5], TW_TR, Math.min);
-      T.base = pkOk ? { ok: true, area: hit[4], sm: hit[5], ppy: Math.round(twLv(hit[5])), pk: Math.round(twWin(hit[5], TW_PK, Math.max)) }
+      var pkOk = hit && twTop2(hit[5], TW_PK, 1) && twTop2(hit[5], TW_TR, 0);
+      T.base = pkOk ? { ok: true, area: hit[4], sm: hit[5], ppy: Math.round(twLv(hit[5])), pk: Math.round(twTop2(hit[5], TW_PK, 1)) }
         : { ok: false, note: hit ? '고른 단지(이 평형)는 21~22년 전고점이나 22~24년 전저점 때 거래가 적어서 쌍둥이를 찾기 어려워요. 다른 평형을 골라 보세요' : '고른 단지 매매 거래가 적어서 비교하기 어려워요' };
       paint(); queue();
     }).catch(function (e) { T.base = { ok: false, note: '쌍둥이 단지를 못 찾았어요: ' + e.message }; paint(); });
