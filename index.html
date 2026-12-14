@@ -2331,12 +2331,12 @@ body.cmpOn .wrap{padding-bottom:0}
       return { mode: 'full', score: Math.round(0.35 * S(dP, 250) + 0.15 * S(dT, 250) + 0.3 * S(dW, 250) + 0.2 * S(dC, 150)), pk: Math.round(pb), pkGap: pkGap, tr: Math.round(tb), trGap: r1(tb / ta - 1), cur: Math.round(lb), gap: gap, ref: pkGap };
     }
     // 신축처럼 21~22년 전고점 때 거래가 없으면: 같이 거래된 최근 분기(2년 이상, 최대 4년)로 견줘요
-    //  선 간격(45%) + 오르내림 모양이 같은지(30%) + 지금 가격(25%)
+    //  선 간격(45%) + 오르내림 모양이 같은지(30%) + 지금 가격(25%) — 신축 비교는 4% 안쪽 차이는 같은 값으로 봐요 (거래가 드물어 값이 흔들려요)
     var r = d.slice(-16); if (r.length < 8) return null;
     var dW2 = r.reduce(function (t, x) { return t + Math.abs(x); }, 0) / r.length, m = r.reduce(function (t, x) { return t + x; }, 0) / r.length;
     var sd = Math.sqrt(r.reduce(function (t, x) { return t + (x - m) * (x - m); }, 0) / r.length);
     var past = r.length > 6 ? r.slice(0, -4) : r, pm = past.reduce(function (t, x) { return t + x; }, 0) / past.length;
-    return { mode: 'recent', yrs: Math.round(r.length / 4 * 10) / 10, score: Math.round(0.45 * S(dW2, 250) + 0.3 * S(sd, 500) + 0.25 * S(dC, 150)), cur: Math.round(lb), gap: gap, ref: r1(Math.exp(pm) - 1) };
+    return { mode: 'recent', yrs: Math.round(r.length / 4 * 10) / 10, score: Math.round(0.45 * S(Math.max(0, dW2 - 0.04), 250) + 0.3 * S(sd, 400) + 0.25 * S(Math.max(0, dC - 0.04), 150)), cur: Math.round(lb), gap: gap, ref: r1(Math.exp(pm) - 1) };
   }
   function twMatch(a, b) {
     var lr = [];
@@ -2348,6 +2348,7 @@ body.cmpOn .wrap{padding-bottom:0}
     return { flow: Math.max(0, Math.round(100 - 300 * sd)), n: lr.length };
   }
   function twRegions() { return C.regions.filter(function (r) { return !/26년 이전/.test(r.name); }); }
+  var TW_MEM = {};
   function openTwins(p, row, it) {
     var box = row.querySelector('.ctw'), btn = row.querySelector('.twb');
     if (box.classList.contains('on')) { box.classList.remove('on'); btn.classList.remove('on'); return; }
@@ -2356,15 +2357,38 @@ body.cmpOn .wrap{padding-bottom:0}
     var T = { base: null, sel: [], res: {}, busy: {}, f: { same: 1, diff: 0, near: 1, far: 1 }, thr: 90, sort: 'score', help: 0 };
     var gradeCodes = function (gg) { return twRegions().filter(function (r) { return gradeOfCode(r.code) === gg; }).map(function (r) { return r.code; }); };
     var startSel = function () { var a = g < 9 ? gradeCodes(g) : []; if (a.indexOf(it.code) < 0) a.unshift(it.code); return a; };
-    T.sel = startSel();
+    // 전에 이 단지에서 골라 둔 지역·평형·연식·기준이 있으면 그대로 이어서 써요 (창을 닫았다 열어도 남아요)
+    var memKey = 'twpref:' + (it.key || it.name), mem = TW_MEM[memKey];
+    if (!mem) { try { mem = JSON.parse(localStorage.getItem(memKey) || 'null'); } catch (e) { mem = null; } }
+    T.sel = mem && mem.sel && mem.sel.length ? mem.sel.filter(function (c) { return C.reg[c]; }) : [];
+    if (!T.sel.length) T.sel = startSel();
+    if (mem) { if (mem.f) T.f = mem.f; if (mem.thr) T.thr = mem.thr; if (mem.sort) T.sort = mem.sort; }
+    var remember = function () { var v = { sel: T.sel, f: T.f, thr: T.thr, sort: T.sort }; TW_MEM[memKey] = v; try { localStorage.setItem(memKey, JSON.stringify(v)); } catch (e) {} };
     var close = function () { box.classList.remove('on'); btn.classList.remove('on'); };
+    var pickList = function () {
+      var qq = (T.q || '').replace(/\s/g, ''), hitR = function (r) { return !qq || ((r.sido || '') + r.name).replace(/\s/g, '').indexOf(qq) >= 0; };
+      var on = {}; T.sel.forEach(function (c) { on[c] = 1; });
+      var rowH = function (r) { return '<div class="pi' + (on[r.code] ? ' on' : '') + '" data-tg="' + r.code + '">' + (on[r.code] ? '☑' : '☐') + ' ' + esc((r.sido === '서울' ? '' : r.sido + ' ') + r.name) + '</div>'; };
+      var grp = function (title, rs, key) {
+        rs = rs.filter(hitR); if (!rs.length) return '';
+        var all = rs.every(function (r) { return on[r.code]; });
+        return '<div class="pg"><span>' + esc(title) + '</span><b data-grp="' + key + '">' + (all ? '모두 빼기' : '모두 넣기') + ' (' + rs.length + ')</b></div>' + rs.map(rowH).join('');
+      };
+      var plist = '';
+      for (var g2 = 1; g2 <= 5; g2++) plist += grp(g2 + '급지', twRegions().filter(function (r) { return gradeOfCode(r.code) === g2; }), 'g' + g2);
+      var sidos = {}; twRegions().forEach(function (r) { if (gradeOfCode(r.code) === 9) (sidos[r.sido] = sidos[r.sido] || []).push(r); });
+      Object.keys(sidos).forEach(function (sd) { plist += grp('그외 · ' + sd, sidos[sd], 's' + sd); });
+      return plist || '<div class="em">찾는 지역이 없어요</div>';
+    };
     var paint = function () {
+      if (T.composing) { T.dirty = 1; return; }   // 한글을 치는 도중엔 다시 그리지 않아요 (글자가 ㄱㅏㄴㅏ로 깨져요)
       var keep = T.pick && box.querySelector('.twpk .pl'), keepTop = keep ? keep.scrollTop : 0, qi0 = box.querySelector('[data-q]'), hadFocus = qi0 && document.activeElement === qi0, caret = hadFocus ? qi0.selectionStart : 0, boxTop = box.scrollTop;
       paint0();
       box.scrollTop = boxTop;
       if (T.pick) { var pl = box.querySelector('.twpk .pl'); if (pl) pl.scrollTop = keepTop; if (hadFocus) { var qi = box.querySelector('[data-q]'); qi.focus(); try { qi.setSelectionRange(caret, caret); } catch (e) {} } }
     };
     var paint0 = function () {
+      remember();
       var have = {}; p.items.forEach(function (x) { if (x.key) have[x.key] = 1; });
       var by = Number(it.by) || 0, all = [];
       T.sel.forEach(function (c) { (T.res[c] || []).forEach(function (t) { all.push(t); }); });
@@ -2378,23 +2402,8 @@ body.cmpOn .wrap{padding-bottom:0}
       var nCheap = list.filter(function (t) { return t.dv <= -5; }).length, best = list[0], maxDv = list.reduce(function (m, t) { return Math.abs(t.dv) > Math.abs(m) ? t.dv : m; }, 0);
       var done = T.sel.filter(function (c) { return T.res[c]; }).length;
       // 지역 고르기 창: 검색 + 여러 곳 고르기 (급지 순서 → 그외는 시·도별)
-      var pk = '';
-      if (T.pick) {
-        var qq = (T.q || '').replace(/\s/g, ''), hitR = function (r) { return !qq || ((r.sido || '') + r.name).replace(/\s/g, '').indexOf(qq) >= 0; };
-        var on = {}; T.sel.forEach(function (c) { on[c] = 1; });
-        var rowH = function (r) { return '<div class="pi' + (on[r.code] ? ' on' : '') + '" data-tg="' + r.code + '">' + (on[r.code] ? '☑' : '☐') + ' ' + esc((r.sido === '서울' ? '' : r.sido + ' ') + r.name) + '</div>'; };
-        var grp = function (title, rs, key) {
-          rs = rs.filter(hitR); if (!rs.length) return '';
-          var all = rs.every(function (r) { return on[r.code]; });
-          return '<div class="pg"><span>' + esc(title) + '</span><b data-grp="' + key + '">' + (all ? '모두 빼기' : '모두 넣기') + ' (' + rs.length + ')</b></div>' + rs.map(rowH).join('');
-        };
-        var plist = '';
-        for (var g2 = 1; g2 <= 5; g2++) plist += grp(g2 + '급지', twRegions().filter(function (r) { return gradeOfCode(r.code) === g2; }), 'g' + g2);
-        var sidos = {}; twRegions().forEach(function (r) { if (gradeOfCode(r.code) === 9) (sidos[r.sido] = sidos[r.sido] || []).push(r); });
-        Object.keys(sidos).forEach(function (sd) { plist += grp('그외 · ' + sd, sidos[sd], 's' + sd); });
-        pk = '<div class="twpk"><div class="pt"><input data-q="1" placeholder="구·시 이름으로 찾기 (예: 하남, 분당, 광명)" value="' + esc(T.q || '') + '"><b data-reset="1">처음처럼</b><b data-pick="1">닫기</b></div>' +
-          '<div class="pl">' + (plist || '<div class="em">찾는 지역이 없어요</div>') + '</div><div class="pf">' + T.sel.length + '곳 골랐어요 · 눌러서 넣고 빼요</div></div>';
-      }
+      var pk = T.pick ? '<div class="twpk"><div class="pt"><input data-q="1" placeholder="구·시 이름으로 찾기 (예: 하남, 분당, 광명)" value="' + esc(T.q || '') + '"><b data-reset="1">처음처럼</b><b data-pick="1">닫기</b></div>' +
+          '<div class="pl">' + pickList() + '</div><div class="pf">' + T.sel.length + '곳 골랐어요 · 눌러서 넣고 빼요</div></div>' : '';
       var ck = function (k, t) { return '<label><input type="checkbox" data-f="' + k + '"' + (T.f[k] ? ' checked' : '') + '>' + t + '</label>'; };
       box.innerHTML = '<div class="hd"><span><b>👯 쌍둥이 단지</b> · 「' + esc(it.name) + '」' + (T.base && T.base.ok ? ' ' + grpTxt(T.base.area) + (T.base.pk ? ' · 전고점 ' + eok(T.base.pk) : ' · 신축이라 전고점 때 거래가 없어 <b>최근 흐름</b>으로 견줘요') + ' · 지금 ' + eok(T.base.ppy) : '') + '</span><button data-x="1" title="닫기">✕</button></div>' +
         '<div class="twc"><div class="twr"><span class="lb">찾을 지역</span>' + T.sel.map(function (c) {
@@ -2481,7 +2490,11 @@ body.cmpOn .wrap{padding-bottom:0}
       if (ev.target.dataset.thr) { T.thr = Number(ev.target.value); paint(); return; }
       if (ev.target.dataset.sort) { T.sort = ev.target.value; paint(); return; }
     };
-    box.oninput = function (ev) { if (ev.target.dataset.q != null) { T.q = ev.target.value; paint(); } };
+    // 검색 칸은 그대로 두고 목록만 바꿔요 (칸을 새로 만들면 한글 조합이 끊겨요)
+    var refreshList = function () { var pl = box.querySelector('.twpk .pl'); if (pl) pl.innerHTML = pickList(); };
+    box.oninput = function (ev) { if (ev.target.dataset.q != null) { T.q = ev.target.value; refreshList(); } };
+    box.addEventListener('compositionstart', function () { T.composing = 1; });
+    box.addEventListener('compositionend', function (ev) { T.composing = 0; if (ev.target.dataset && ev.target.dataset.q != null) { T.q = ev.target.value; refreshList(); } if (T.dirty) { T.dirty = 0; paint(); } });
     paint();
     // 고른 단지 흐름: 그 지역 흐름표에서 꺼내요 (같은 평형대 우선, 없으면 거래가 가장 많은 평형)
     twGet(it.fam || [it.code], function (m) { T.note = m; paint(); }).then(function () {
